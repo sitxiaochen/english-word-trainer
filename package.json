@@ -1,0 +1,47 @@
+{
+  "name": "english-word-trainer",
+  "version": "1.0.0",
+  "description": "英语单词学习桌面应用：托盘常驻、定时/随机推送、由简入繁、随机复习",
+  "main": "src/main/main.js",
+  "author": "English Word Trainer",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build:words": "node scripts/build-words.js",
+    "dist": "electron-builder --win",
+    "dist:portable": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "dependencies": {
+    "node-schedule": "^2.1.1"
+  },
+  "build": {
+    "appId": "com.englishtrainer.app",
+    "productName": "英语单词学习",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "resources/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

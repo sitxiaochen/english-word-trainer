@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "source": "ECDICT (MIT, skywind3000/ECDICT)",
+  "total": 14927,
+  "skipped": 755684,
+  "levels": [
+    {
+      "lv": 1,
+      "count": 3719
+    },
+    {
+      "lv": 2,
+      "count": 1632
+    },
+    {
+      "lv": 3,
+      "count": 1755
+    },
+    {
+      "lv": 4,
+      "count": 3546
+    },
+    {
+      "lv": 5,
+      "count": 4275
+    }
+  ]
+}

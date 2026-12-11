@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>英语单词学习</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 首次使用引导 -->
+  <div id="onboarding" class="onboarding hidden">
+    <div class="onboarding-card">
+      <h1>欢迎使用 英语单词学习</h1>
+      <p class="sub">每天定时/随机推送单词，由简入繁，越用词汇量越大。<br/>请选择你当前的水平，之后随时可在设置里修改。</p>
+      <div class="level-grid">
+        <button class="level-option" data-level="1">
+          <div class="level-num">1</div>
+          <div class="level-name">基础</div>
+          <div class="level-desc">中考 / 高考核心词</div>
+        </button>
+        <button class="level-option" data-level="2">
+          <div class="level-num">2</div>
+          <div class="level-name">四级</div>
+          <div class="level-desc">CET-4 常用词</div>
+        </button>
+        <button class="level-option" data-level="3">
+          <div class="level-num">3</div>
+          <div class="level-name">六级</div>
+          <div class="level-desc">CET-6 进阶词</div>
+        </button>
+        <button class="level-option" data-level="4">
+          <div class="level-num">4</div>
+          <div class="level-name">考研 / 托福</div>
+          <div class="level-desc">考研与托福词汇</div>
+        </button>
+        <button class="level-option" data-level="5">
+          <div class="level-num">5</div>
+          <div class="level-name">雅思 / GRE</div>
+          <div class="level-desc">高阶学术词汇</div>
+        </button>
+      </div>
+      <p class="hint">不确定就选“基础”，随时可调。</p>
+    </div>
+  </div>
+
+  <!-- 主界面 -->
+  <div id="app" class="app hidden">
+    <header class="topbar">
+      <div class="brand">📖 英语单词学习</div>
+      <nav class="tabs">
+        <button class="tab active" data-tab="study">学习</button>
+        <button class="tab" data-tab="stats">统计</button>
+        <button class="tab" data-tab="settings">设置</button>
+      </nav>
+    </header>
+
+    <main class="content">
+      <!-- 学习页 -->
+      <section id="view-study" class="view active">
+        <div id="study-area"></div>
+      </section>
+
+      <!-- 统计页 -->
+      <section id="view-stats" class="view">
+        <div id="stats-area"></div>
+      </section>
+
+      <!-- 设置页 -->
+      <section id="view-settings" class="view">
+        <div class="settings-wrap">
+          <h2>设置</h2>
+          <form id="settings-form" class="settings-form">
+            <label class="field">
+              <span>当前水平</span>
+              <select id="set-level">
+                <option value="1">1 · 基础（中考/高考）</option>
+                <option value="2">2 · 四级</option>
+                <option value="3">3 · 六级</option>
+                <option value="4">4 · 考研/托福</option>
+                <option value="5">5 · 雅思/GRE</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>每日新词数</span>
+              <input type="number" id="set-daily" min="1" max="100" />
+            </label>
+            <label class="field">
+              <span>每次复习数</span>
+              <input type="number" id="set-review" min="0" max="100" />
+            </label>
+            <label class="field">
+              <span>推送时间（逗号分隔 HH:mm）</span>
+              <input type="text" id="set-schedule" placeholder="09:00, 12:30, 18:00, 21:00" />
+            </label>
+            <label class="field">
+              <span>随机推送间隔（分钟，0=关闭）</span>
+              <input type="number" id="set-random" min="0" max="720" />
+            </label>
+            <label class="field check">
+              <input type="checkbox" id="set-autostart" />
+              <span>开机自动启动</span>
+            </label>
+            <label class="field check">
+              <input type="checkbox" id="set-online" />
+              <span>联网增强（真人发音/更多例句）</span>
+            </label>
+            <div class="actions">
+              <button type="submit" class="btn primary">保存设置</button>
+              <button type="button" id="btn-push" class="btn">立即推送测试</button>
+              <button type="button" id="btn-import" class="btn">导入词库</button>
+            </div>
+          </form>
+          <p id="bank-info" class="hint"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
