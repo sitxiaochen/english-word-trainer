@@ -3,7 +3,11 @@
   "version": "1.0.0",
   "description": "英语单词学习桌面应用：托盘常驻、定时/随机推送、由简入繁、随机复习",
   "main": "src/main/main.js",
-  "author": "English Word Trainer",
+  "author": "sitxiaochen",
+  "contributors": [
+    "sitxiaochen",
+    "PI-Desktop AI Agent（AI 协作开发）"
+  ],
   "license": "MIT",
   "scripts": {
     "start": "electron .",
