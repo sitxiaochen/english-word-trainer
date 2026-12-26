@@ -7,7 +7,8 @@ const state = {
   index: 0,
   stats: null,
   settings: null,
-  revealed: false
+  revealed: false,
+  revealToken: 0 // 联网增强的竞态令牌
 };
 
 // ---------- 基础工具 ----------
@@ -40,8 +41,11 @@ function switchTab(name) {
 }
 
 function playAudio(url) {
+  if (!url) return;
   try {
-    new Audio(url).play();
+    const p = new Audio(url).play();
+    // 浏览器策略可能拒绝自动播放；未处理的 rejection 会污染控制台
+    if (p && typeof p.catch === 'function') p.catch(() => { /* 静默忽略 */ });
   } catch (e) {
     /* ignore */
   }
@@ -75,6 +79,8 @@ async function loadStudy() {
   const session = await bridge.getSession();
   const queue = [];
   for (const w of session.newWords) queue.push({ word: w, kind: 'new' });
+  // 已推送但尚未作答的词：必须回到学习队列，否则用户重新打开后学不到它们
+  for (const w of (session.pendingWords || [])) queue.push({ word: w, kind: 'new' });
   for (const w of session.reviewWords) queue.push({ word: w, kind: 'review' });
   state.queue = queue;
   state.index = 0;
@@ -91,30 +97,35 @@ function renderCurrent(area) {
   const w = item.word;
   state.revealed = false;
 
+  // 防御：通知点击（focusWord）可能早于 init() 拿到 stats/settings，
+  // 此时若直接读 state.stats.todayIntroduced 会抛异常导致白屏。
+  const stats = state.stats || { todayIntroduced: 0, todayReviewed: 0 };
+  const settings = state.settings || { dailyNewCount: 0 };
+
   area.innerHTML = `
-        <span id="audio-btns" class="audio-btns hidden"></span>
-      <span class="badge ${item.kind}">${item.kind === 'new' ? '新词' : '复习'}</span>
-      <div class="word">${escapeHtml(w.word)}</div>
-      <div class="phonetic">${escapeHtml(w.phonetic)}${w.pos ? ' · ' + escapeHtml(w.pos) : ''}</div>
-      <div id="meaning" class="hidden">
-        <div class="meaning-panel">
-          <div class="meaning-cn">${escapeHtml(w.meaningCn)}</div>
-          ${w.definitionEn ? `<div class="meaning-en">${escapeHtml(w.definitionEn)}</div>` : ''}
-          <ul class="examples">${renderExamples(w.examples)}</ul>
+      <div class="study-card">
+        <span class="badge ${item.kind}">${item.kind === 'new' ? '新词' : '复习'}</span>
+        <div class="word">${escapeHtml(w.word)}</div>
+        <div class="phonetic">${escapeHtml(w.phonetic)}${w.pos ? ' · ' + escapeHtml(w.pos) : ''}</div>
+        <div id="meaning" class="hidden">
+          <div class="meaning-panel">
+            <div class="meaning-cn">${escapeHtml(w.meaningCn)}</div>
+            ${w.definitionEn ? `<div class="meaning-en">${escapeHtml(w.definitionEn)}</div>` : ''}
+            <ul class="examples">${renderExamples(w.examples)}</ul>
+          </div>
         </div>
-      </div>
-      <div class="btn-row">
-        <button id="btn-reveal" class="btn primary">显示释义</button>
-        <span id="audio-btns" class="hidden"></span>
-      </div>
-      <div id="judge-row" class="btn-row hidden">
-        <button id="btn-known" class="btn good">认识</button>
-        <button id="btn-unknown" class="btn bad">不认识</button>
-      </div>
-      <div class="progress-line">
-        今日新词 ${state.stats.todayIntroduced}/${state.settings.dailyNewCount} · 今日复习 ${state.stats.todayReviewed}
-      </div>
-    </div>`;
+        <div class="btn-row">
+          <button id="btn-reveal" class="btn primary">显示释义</button>
+          <span id="audio-btns" class="audio-btns hidden"></span>
+        </div>
+        <div id="judge-row" class="btn-row hidden">
+          <button id="btn-known" class="btn good">认识</button>
+          <button id="btn-unknown" class="btn bad">不认识</button>
+        </div>
+        <div class="progress-line">
+          今日新词 ${stats.todayIntroduced}/${settings.dailyNewCount} · 今日复习 ${stats.todayReviewed}
+        </div>
+      </div>`;
 
   $('#btn-reveal').addEventListener('click', () => revealMeaning(w));
   $('#btn-known').addEventListener('click', () => mark(w, true));
@@ -129,6 +140,8 @@ function renderExamples(examples) {
 }
 
 async function revealMeaning(w) {
+  // 竞态守卫：快速切词时，上一词的异步增强结果不得插入到当前词的卡片里
+  const token = ++state.revealToken;
   $('#meaning').classList.remove('hidden');
   $('#btn-reveal').classList.add('hidden');
   $('#judge-row').classList.remove('hidden');
@@ -137,9 +150,11 @@ async function revealMeaning(w) {
   // 联网增强：真人发音 + 双语例句（国内有道词典源，失败静默降级）
   try {
     const detail = await bridge.getWordDetail(w.word);
+    if (token !== state.revealToken) return; // 期间已切到别的词
     const online = detail.online;
     if (online) {
       const box = $('#audio-btns');
+      if (!box) return;
       const btns = [];
       if (online.audioUs) btns.push(`<button class="btn small">🔊 美</button>`);
       if (online.audioUk) btns.push(`<button class="btn small">🔊 英</button>`);
@@ -154,12 +169,14 @@ async function revealMeaning(w) {
       const examples = (online.examples || []).slice(0, 6);
       if (examples.length) {
         const panel = document.querySelector('#meaning .meaning-panel');
-        const boxEx = document.createElement('div');
-        boxEx.className = 'online-examples';
-        boxEx.innerHTML = '<div class="online-examples-title">例句</div><ul class="examples">' +
-          examples.map((ex) => `<li><div class="ex-en">${escapeHtml(ex.en)}</div><div class="ex-cn">${escapeHtml(ex.cn)}</div></li>`).join('') +
-          '</ul>';
-        panel.appendChild(boxEx);
+        if (panel) {
+          const boxEx = document.createElement('div');
+          boxEx.className = 'online-examples';
+          boxEx.innerHTML = '<div class="online-examples-title">例句</div><ul class="examples">' +
+            examples.map((ex) => `<li><div class="ex-en">${escapeHtml(ex.en)}</div><div class="ex-cn">${escapeHtml(ex.cn)}</div></li>`).join('') +
+            '</ul>';
+          panel.appendChild(boxEx);
+        }
       }
     }
   } catch (e) { /* 忽略在线增强失败 */ }
@@ -188,6 +205,15 @@ function renderFinished(area) {
 
 // 从通知点击进入：聚焦单个单词
 async function focusWord(word) {
+  // 冷启动时通知可能早于 init() 完成；此时 state.stats/settings 还是 null，
+  // 直接渲染会因读到 null 属性而抛异常。等待状态就绪后再渲染。
+  if (!state.settings || !state.stats) {
+    try {
+      const s = await bridge.getState();
+      state.settings = s.settings;
+      state.stats = s.stats;
+    } catch (e) { /* 降级：用默认值渲染 */ }
+  }
   switchTab('study');
   const detail = await bridge.getWordDetail(word);
   const w = detail.offline || { word, phonetic: '', pos: '', meaningCn: '', definitionEn: '', examples: [] };
@@ -290,7 +316,6 @@ async function init() {
     $('#app').classList.remove('hidden');
     await loadStudy();
   }
-  console.log('APP_INIT_OK');
 }
 
 init().catch((err) => {

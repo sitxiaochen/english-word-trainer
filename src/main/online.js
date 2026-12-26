@@ -50,9 +50,11 @@ async function enhance(word) {
   const data = await fetchJson(url);
 
   const ec = data.ec && data.ec.word && data.ec.word[0];
+  // 有道词典 dictvoice 规范：type=1 为英式发音，type=2 为美式发音。
+  // （原实现取反，导致「🔊 美」播放英音、「🔊 英」播放美音。）
   const result = {
-    audioUs: 'https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent(key) + '&type=1',
-    audioUk: 'https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent(key) + '&type=2',
+    audioUs: 'https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent(key) + '&type=2',
+    audioUk: 'https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent(key) + '&type=1',
     phonetics: {
       us: ec ? (ec.usphone || '') : '',
       uk: ec ? (ec.ukphone || '') : ''

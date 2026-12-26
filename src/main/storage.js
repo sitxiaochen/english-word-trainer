@@ -58,9 +58,18 @@ function getSettings() {
   return Object.assign({}, DEFAULT_SETTINGS, readJson('settings.json', DEFAULT_SETTINGS));
 }
 
+// 保存设置；水平(level)变更时同步 progress.unlockLevel，
+// 否则新词仍按旧水平选取（表现为"改了水平没用"）。
 function saveSettings(patch) {
-  const merged = Object.assign({}, getSettings(), patch);
+  const merged = Object.assign({}, getSettings(), patch || {});
   writeJson('settings.json', merged);
+  if (patch && patch.level !== undefined && patch.level !== null) {
+    const lvl = Math.max(1, Math.min(5, Math.round(Number(patch.level) || merged.level)));
+    merged.level = lvl;
+    const progress = getProgress();
+    progress.unlockLevel = lvl;
+    saveProgress(progress);
+  }
   return merged;
 }
 
@@ -77,12 +86,22 @@ function saveProgress(progress) {
   writeJson('progress.json', progress);
 }
 
+// 本地日期（YYYY-MM-DD）。不能用 toISOString()：那是 UTC 日期，
+// 东八区凌晨 00:00-08:00 会被算成前一天，导致日切与连续打卡天数出错。
+function localDateStr(d) {
+  const dt = d || new Date();
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const day = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 function todayStr() {
-  return new Date().toISOString().slice(0, 10);
+  return localDateStr(new Date());
 }
 
 function yesterdayStr() {
-  return new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  return localDateStr(new Date(Date.now() - 86400000));
 }
 
 // 跨天时重置每日计数
@@ -97,11 +116,24 @@ function rollDailyIfNeeded(progress) {
 }
 
 // 引入一个新词（seen 仍为 0，表示已推送但尚未学习）
+// 只有**全新**的词才计入每日额度：已存在但未作答的词再次出现时不应重复扣配额。
 function introduceWord(progress, word) {
   if (!progress.words[word]) {
     progress.words[word] = { seen: 0, known: 0, unknown: 0, lastSeen: 0, added: Date.now() };
+    progress.stats.dailyIntroduced += 1;
   }
-  progress.stats.dailyIntroduced += 1;
+  return progress;
+}
+
+// 记录一次「推送」（不算作答，不影响 streak 与复习计数）。
+// 用于让待学习词轮转推送，避免每次都推同一个词。
+function markPushed(progress, word) {
+  const w = progress.words[word];
+  if (w) {
+    w.lastPushed = Date.now();
+  } else {
+    progress.words[word] = { seen: 0, known: 0, unknown: 0, lastSeen: 0, added: Date.now(), lastPushed: Date.now() };
+  }
   return progress;
 }
 
@@ -172,9 +204,12 @@ module.exports = {
   saveProgress,
   markWord,
   introduceWord,
+  markPushed,
   rollDailyIfNeeded,
   getStats,
   todayStr,
+  yesterdayStr,
+  localDateStr,
   getCustomWords,
   saveCustomWords,
   getEnhanceCache,
