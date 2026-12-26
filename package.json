@@ -1,6 +1,6 @@
 {
   "name": "english-word-trainer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "英语单词学习桌面应用：托盘常驻、定时/随机推送、由简入繁、随机复习",
   "main": "src/main/main.js",
   "author": "sitxiaochen",
