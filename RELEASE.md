@@ -85,4 +85,7 @@ gh release list --limit 5
   Release 说明中已提示用户。
 - **图标仅 256×256**：`assets/icon.ico` 只含一个尺寸，Windows 小图标位会由系统缩放，可能略模糊。
 - **词库 `pos`（词性）为空**：源于上游 ECDICT 该列恒为空，非本项目缺陷。
-- **开发态会写开机自启**：`npm start` 亦会调用 `setLoginItemSettings`，修复后应仅在 `app.isPackaged` 时设置。
+- ~~**开发态会写开机自启**~~：**已于 v1.1.0 修复**。`setLoginItemSettings` 现在仅在
+  `app.isPackaged === true` 时调用，`npm start` 不再写入系统开机启动项。
+- **未关闭的遗留缺陷（留待下版）**：坏 JSON 导入未生成 `.bak` 备份、联网增强缓存无上限与并发写锁、
+  非法/重复推送时间保存缺少拦截提示、页面层仍缺 CSP 声明。
