@@ -6,9 +6,9 @@
 
 | 产物 | 说明 |
 | --- | --- |
-| `英语单词学习 Setup 1.1.0.exe` | Windows 安装版（可自选安装目录，自动创建桌面与开始菜单快捷方式） |
-| `英语单词学习 1.1.0.exe` | Windows 便携版（免安装，双击即用） |
-| `英语单词学习 Setup 1.1.0.exe.blockmap` | 差分更新数据，供自动更新使用 |
+| `Setup.1.1.0.exe` | Windows 安装版（可自选安装目录，自动创建桌面与开始菜单快捷方式） |
+| `1.1.0.exe` | Windows 便携版（免安装，双击即用） |
+| `Setup.1.1.0.exe.blockmap` | 差分更新数据，供自动更新使用 |
 
 > [!IMPORTANT]
 > **本版本未做代码签名。** 首次运行时 Windows SmartScreen 会提示「未知发布者」，
@@ -17,9 +17,9 @@
 ## 产物校验（SHA-256）
 
 ```text
-6BF190761FC27DD0F42AE8574B9574ADE7855B248BE89C258A47B321F69A16ED  英语单词学习 Setup 1.1.0.exe
-E23F53AF175F55D9C22AA7EBC408833652403EABA31395F12D262F848AA0F4F0  英语单词学习 1.1.0.exe
-913E78E874FEA6A1FAF0C4CB8AB5445B73053534EA0FE620404E8BE2D10DCC58  英语单词学习 Setup 1.1.0.exe.blockmap
+6BF190761FC27DD0F42AE8574B9574ADE7855B248BE89C258A47B321F69A16ED  Setup.1.1.0.exe
+E23F53AF175F55D9C22AA7EBC408833652403EABA31395F12D262F848AA0F4F0  1.1.0.exe
+913E78E874FEA6A1FAF0C4CB8AB5445B73053534EA0FE620404E8BE2D10DCC58  Setup.1.1.0.exe.blockmap
 ```
 
 ## 本版修复
