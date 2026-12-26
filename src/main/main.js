@@ -32,8 +32,24 @@ function showWindow(focusWord) {
   mainWindow.show();
   mainWindow.focus();
   if (focusWord) {
-    mainWindow.webContents.send('app:focusWord', focusWord);
+    // 冷启动时页面可能尚未加载完成，此时 send 会丢失。
+    // 先缓存，等 did-finish-load 之后再投递（D-13）。
+    pendingFocusWord = focusWord;
+    deliverFocusWord();
   }
+}
+
+// 待投递的焦点词：冷启动时先缓存，页面就绪后再发给渲染层
+let pendingFocusWord = null;
+let rendererReady = false;
+
+function deliverFocusWord() {
+  if (!pendingFocusWord) return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!rendererReady) return;
+  const word = pendingFocusWord;
+  pendingFocusWord = null;
+  mainWindow.webContents.send('app:focusWord', word);
 }
 
 function createWindow() {
@@ -55,6 +71,12 @@ function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
+  // 页面就绪后再投递缓存的焦点词，避免冷启动时 focusWord 早于加载而丢失（D-13）
+  mainWindow.webContents.on('did-finish-load', () => {
+    rendererReady = true;
+    deliverFocusWord();
+  });
+
   mainWindow.on('close', (e) => {
     if (!isQuitting) {
       e.preventDefault();
@@ -67,8 +89,17 @@ function createWindow() {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    // 只放行 http/https 外链，其余协议（file:/javascript:/自定义协议）一律拒绝
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url);
+    }
     return { action: 'deny' };
+  });
+
+  // 应用内禁止跳转到外部页面
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const current = mainWindow.webContents.getURL();
+    if (url !== current) event.preventDefault();
   });
 }
 
@@ -98,6 +129,9 @@ function pushNow() {
 }
 
 function applyAutostart(enabled) {
+  // 仅在已打包（正式安装/便携版）时才写入系统开机启动项。
+  // 开发态 `npm start` 若也写入，会把 electron.exe 注册成开机自启，污染用户系统。
+  if (!app.isPackaged) return;
   try {
     app.setLoginItemSettings({ openAtLogin: !!enabled, path: process.execPath });
   } catch (err) {
@@ -159,6 +193,8 @@ if (!gotLock) {
     const metaPath = path.join(__dirname, '..', '..', 'resources', 'words', 'meta.json');
     if (!fs.existsSync(metaPath)) {
       dialogMissingBank();
+      app.quit();
+      return;
     }
 
     createWindow();

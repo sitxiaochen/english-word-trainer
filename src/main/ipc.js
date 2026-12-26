@@ -32,29 +32,60 @@ function toCompact(item) {
 }
 
 function parseJsonImport(text) {
-  const data = JSON.parse(text);
+  let data;
+  try {
+    data = JSON.parse(String(text || '').replace(/^\uFEFF/, ''));
+  } catch (e) {
+    return [];
+  }
   const arr = Array.isArray(data) ? data : (data.words || []);
+  if (!Array.isArray(arr)) return [];
   return arr.map(toCompact).filter((x) => x.w);
 }
 
+// CSV 解析：支持 UTF-8 BOM、引号包裹、引号内逗号与转义引号
 function parseCsvImport(text) {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  const raw = String(text || '').replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (raw[i + 1] === '"') { cell += '"'; i++; }
+        else inQuotes = false;
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+    if (ch === '"') { inQuotes = true; continue; }
+    if (ch === ',') { row.push(cell); cell = ''; continue; }
+    if (ch === '\r') continue;
+    if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; continue; }
+    cell += ch;
+  }
+  if (cell.length || row.length) { row.push(cell); rows.push(row); }
+
+  const lines = rows.filter((r) => r.some((c) => String(c).trim()));
   if (!lines.length) return [];
-  const header = lines[0].split(',').map((h) => h.trim().toLowerCase());
+  const header = lines[0].map((h) => String(h).trim().toLowerCase());
   const idx = (name) => header.indexOf(name);
   const iw = idx('word'), ip = idx('phonetic'), ipos = idx('pos'), icn = idx('meaningcn'), ien = idx('definitionen');
   if (iw < 0) return [];
   const out = [];
   for (let i = 1; i < lines.length; i++) {
-    const cells = lines[i].split(',');
-    const word = (cells[iw] || '').trim();
+    const cells = lines[i];
+    const word = String(cells[iw] || '').trim();
     if (!word) continue;
     out.push({
       w: word,
-      p: ip >= 0 ? (cells[ip] || '').trim() : '',
-      pos: ipos >= 0 ? (cells[ipos] || '').trim() : '',
-      cn: icn >= 0 ? (cells[icn] || '').trim() : '',
-      en: ien >= 0 ? (cells[ien] || '').trim() : '',
+      p: ip >= 0 ? String(cells[ip] || '').trim() : '',
+      pos: ipos >= 0 ? String(cells[ipos] || '').trim() : '',
+      cn: icn >= 0 ? String(cells[icn] || '').trim() : '',
+      en: ien >= 0 ? String(cells[ien] || '').trim() : '',
       ex: [],
       lv: 1,
       frq: 0
@@ -164,4 +195,4 @@ function register(ctx) {
   ipcMain.handle('app:quit', () => ctx.quit());
 }
 
-module.exports = { register };
+module.exports = { register, parseCsvImport, parseJsonImport, toCompact, normalizeLevel };
