@@ -199,6 +199,23 @@ function handleCommand(cmd) {
 
 setInterval(pumpCommands, 150);
 
+// ---- 跨"冷启动"保留应用数据 ----
+// storage.js 用 app.getPath('userData')/data 存放 settings/progress。
+// 冷启动场景要求第二次启动能读到第一次的学习进度。
+//
+// 这里**不**改 app.getPath('userData')：Electron 的单实例锁
+// (requestSingleInstanceLock) 正是以 userData 路径为准的，
+// 两个进程共用同一路径时第二个会立刻退出，冷启动就测不到新进程。
+// 改为由驱动在重启前把上一轮 profile 里的 data 目录拷贝到新 profile。
+//
+// 该替换发生在 require 生产主入口**之前**，被测的仍是生产代码原样运行。
+const APPDATA_DIR = process.env.EWT_E2E_APPDATA || '';
+if (APPDATA_DIR) {
+  try {
+    fs.mkdirSync(APPDATA_DIR, { recursive: true });
+  } catch (e) { /* ignore */ }
+}
+
 // 加载生产主入口（真实应用逻辑原样运行）
 require(path.join(__dirname, '..', '..', 'src', 'main', 'main.js'));
 

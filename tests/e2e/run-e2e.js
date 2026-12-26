@@ -115,7 +115,9 @@ async function main() {
   const phaseIdx = process.argv.indexOf('--phase');
   const phase = phaseIdx > -1 ? process.argv[phaseIdx + 1] : 'run';
 
+  // 本次运行的临时根目录
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ewt-e2e-'));
+
   const eventLog = path.join(userDataDir, 'events.jsonl');
   const autostartLog = path.join(userDataDir, 'autostart.jsonl');
   const cmdFile = path.join(userDataDir, 'cmds.jsonl');
@@ -129,34 +131,74 @@ async function main() {
     EWT_E2E_CMD: cmdFile
   });
 
-  const args = [
-    HARNESS,
-    '--user-data-dir=' + userDataDir,
-    '--remote-debugging-port=' + RENDERER_PORT,
-    '--no-sandbox'
-  ];
-
   let child = null;
   let rendCdp = null;
   const stdout = [];
   const stderr = [];
 
+  // 每次冷启动用不同的调试端口：若沿用同一端口，旧进程未完全退出时
+  // attach() 可能连上**上一轮的旧渲染页**，导致"冷启动"断言失真。
+  let debugPort = RENDERER_PORT;
+  // 每次启动用不同的 profile 目录：应用有单实例锁（requestSingleInstanceLock），
+  // 同一 profile 下第二个进程会立刻退出，冷启动场景就测不到新进程了。
+  let profileDir = path.join(userDataDir, 'profile-1');
+  fs.mkdirSync(profileDir, { recursive: true });
+
   function launch() {
-    const c = spawn(ELECTRON, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const c = spawn(ELECTRON, [
+      HARNESS,
+      '--user-data-dir=' + profileDir,
+      '--remote-debugging-port=' + debugPort,
+      '--no-sandbox'
+    ], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     c.stdout.on('data', (d) => stdout.push(String(d)));
     c.stderr.on('data', (d) => stderr.push(String(d)));
     return c;
   }
 
+  // 彻底结束进程树：Electron 会派生子进程，单纯 kill 父进程可能留下
+  // 渲染进程继续持有调试端口。
+  //
+  // 顺序很重要：**先 taskkill 整棵进程树，再** 等 exit 事件。
+  // 反过来做的话，父进程已退出后 PID 可能被系统回收给下一个进程，
+  // 随后的 taskkill /PID 会误杀刚启动的新实例（实测表现为新进程 SIGKILL）。
+  async function killApp() {
+    if (!child) return;
+    const target = child;
+    const pid = target.pid;
+    try {
+      await new Promise((resolve) => {
+        require('child_process').exec(
+          `taskkill /PID ${pid} /T /F`,
+          { timeout: 8000 },
+          () => resolve()
+        );
+      });
+    } catch { /* ignore */ }
+    try {
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 5000);
+        target.on('exit', () => { clearTimeout(timer); resolve(); });
+        try { target.kill('SIGKILL'); } catch { /* ignore */ }
+      });
+    } catch { /* ignore */ }
+    child = null;
+    // 等端口彻底释放
+    await sleep(1500);
+  }
+
   async function attach() {
     const rendTarget = await waitForTarget(
-      RENDERER_PORT,
+      debugPort,
       (t) => t.webSocketDebuggerUrl && t.type === 'page' && t.url.includes('index.html'),
       60000,
-      'renderer page'
+      'renderer page (port ' + debugPort + ')'
     );
     rendCdp = new Cdp(rendTarget.webSocketDebuggerUrl);
     await rendCdp.send('Runtime.enable');
+    // 记录 target id，便于后续确认连的是新进程
+    const info = await rendCdp.evaluate('window.location.href');
+    console.log('attached to renderer at port ' + debugPort + ' : ' + info);
   }
 
   function sendCmd(cmd) {
@@ -167,12 +209,19 @@ async function main() {
     return readEvents(eventLog).filter((e) => e.type === 'notification');
   }
 
+  // 读取**新到达**的命令结果：记录已消费到的位置，避免拿到上一轮的旧结果
+  let cmdResultOffset = 0;
   async function cmdResult(cmdName, timeoutMs) {
     const deadline = Date.now() + (timeoutMs || 5000);
     while (Date.now() < deadline) {
-      const hit = readEvents(eventLog).filter((e) => e.type === 'cmd_result' && e.cmd === cmdName).pop();
-      if (hit) return hit;
-      await sleep(200);
+      const all = readEvents(eventLog);
+      if (all.length > cmdResultOffset) {
+        const fresh = all.slice(cmdResultOffset);
+        cmdResultOffset = all.length;
+        const hit = fresh.filter((e) => e.type === 'cmd_result' && e.cmd === cmdName).pop();
+        if (hit) return hit;
+      }
+      await sleep(150);
     }
     return null;
   }
@@ -255,17 +304,14 @@ async function main() {
       `notifications=${notif1.length} last=${JSON.stringify(notif1.slice(-1)[0] || null)}`);
 
     // ================= 第二段：用户反馈 #1 核心场景 =================
-    // 场景：用户从不作答（seen=0），每日新词额度耗尽后，后台定时/随机推送
+    // 场景：用户**从不作答**（seen=0），每日新词额度耗尽后，后台定时/随机推送
     // 必须仍能弹出通知（修复前 pickPushWord() 返回 null，通知被静默吞掉）。
     //
-    // 做法：直接把每日新词数设为 1 并清空进度，然后连续推送 5 次。
+    // 关键：必须先清空进度，否则前面 E2E-05 答过一个词，复习候选非空，
+    // 会让「修复前」也凑巧通过 —— 那样就不是真的复现了。
+    sendCmd({ cmd: 'resetProgress' });
     sendCmd({ cmd: 'setSettings', patch: { dailyNewCount: 1, reviewCount: 0, level: 1, onboarded: true } });
-    await sleep(1200);
-    // 清空进度，模拟"当天新词已被引入但用户没学"
-    const resetOk = await rendCdp.evaluate(`(async () => {
-      // 通过设置页把每日新词设为 1，然后借助"立即推送"消耗额度
-      return true;
-    })()`);
+    await sleep(1500);
 
     const beforeQuota = notifications().length;
     for (let i = 0; i < 5; i++) {
@@ -326,11 +372,38 @@ async function main() {
       `setLoginItemSettings 调用 ${autostartEvents.length} 次`);
 
     // ================= 第三段：冷启动重新打开 =================
-    child.kill();
-    await sleep(2500);
+    // 换用新的调试端口与新的 profile 目录，确保连到的是**新进程**
+    // 而不是残留的旧渲染页；同时把上一轮的学习数据拷进新 profile，
+    // 模拟"用户关掉软件后重新打开"。
+    await killApp();
+    debugPort = RENDERER_PORT + 1;
+    profileDir = path.join(userDataDir, 'profile-2');
+    fs.mkdirSync(profileDir, { recursive: true });
+    // 复制上一轮的 data 目录（settings.json / progress.json）
+    const prevData = path.join(userDataDir, 'profile-1', 'data');
+    if (fs.existsSync(prevData)) {
+      fs.cpSync(prevData, path.join(profileDir, 'data'), { recursive: true });
+    }
 
     child = launch();
-    await attach();
+    child.on('exit', (code, sig) => console.log('RELAUNCH process exited: code=' + code + ' sig=' + sig));
+    try {
+      await attach();
+    } catch (e) {
+      // 冷启动失败时把现场信息带出来，便于定位
+      let ports = [];
+      for (const p of [debugPort, debugPort - 1]) {
+        try {
+          const l = await httpJson(p, '/json/list');
+          ports.push(p + ':' + l.map((t) => t.type + '@' + t.url.slice(-28)).join(','));
+        } catch {
+          ports.push(p + ':<closed>');
+        }
+      }
+      throw new Error('冷启动 attach 失败: ' + e.message + ' | 目标端口状态: ' + ports.join(' | ')
+        + ' | 子进程退出码=' + (child ? child.exitCode : 'n/a')
+        + ' | stderr: ' + stderr.join('').slice(-500));
+    }
     await sleep(3500);
 
     // ---------- E2E-11 冷启动重新打开 → 直接进入学习 ----------
@@ -365,12 +438,12 @@ async function main() {
       consoleErrors.length === 0 ? 'PASS' : 'FAIL',
       consoleErrors.slice(0, 3).join(' | '));
 
-    child.kill();
+    await killApp();
   } catch (err) {
     record('E2E-00', 'E2E 驱动执行', 'FAIL', err.message);
   } finally {
     if (rendCdp) rendCdp.close();
-    try { if (child) child.kill(); } catch { /* ignore */ }
+    await killApp();
     await sleep(500);
   }
 
